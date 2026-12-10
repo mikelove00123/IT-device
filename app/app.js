@@ -74,15 +74,9 @@
       emptyTable: "ไม่พบข้อมูลที่ตรงตามเงื่อนไข",
       toastRefreshed: "รีเฟรชข้อมูลล่าสุดจากไฟล์เรียบร้อย!",
       toastExported: "ส่งออกไฟล์ CSV เรียบร้อยแล้ว!",
-      btnLock: "ล็อกออก",
-      authTitle: "เข้าสู่ระบบทีม IT",
-      authSub: "กรอกรหัสผ่านเพื่อดูข้อมูลอุปกรณ์จริงบน Cloud",
-      authPlaceholder: "กรอกรหัสผ่าน (Passcode)...",
-      authSubmit: "ปลดล็อกแดชบอร์ด",
-      authDemo: "ดูข้อมูลตัวอย่าง (Sample Data) แทน",
-      authWrong: "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่",
-      authLocked: "ล็อกหน้าจอเรียบร้อยแล้ว",
-      cloudNoFile: "ยังไม่ได้ Sync ไฟล์ขึ้น Cloud — รัน start_vercel_sync.bat บนเครื่อง IT เพื่อส่งข้อมูลล่าสุด"
+      btnClearSaved: "ล้างไฟล์ที่จำ",
+      toastSavedLocal: "จำไฟล์ไว้ในเบราว์เซอร์แล้ว! รอบหน้าเปิดเว็บจะโหลดข้อมูลนี้ให้อัตโนมัติ",
+      toastClearedLocal: "ล้างไฟล์ที่จำไว้แล้ว (กลับไปใช้ข้อมูลตัวอย่าง)"
     },
     en: {
       appTitle: "IT Asset Hub",
@@ -153,15 +147,9 @@
       emptyTable: "No matching devices found.",
       toastRefreshed: "Refreshed live data from Excel!",
       toastExported: "CSV report exported!",
-      btnLock: "Lock",
-      authTitle: "IT Team Access",
-      authSub: "Enter Passcode to view live Cloud inventory data",
-      authPlaceholder: "Enter Passcode...",
-      authSubmit: "Unlock Dashboard",
-      authDemo: "View Sample Data instead",
-      authWrong: "Incorrect passcode. Please try again.",
-      authLocked: "Session locked.",
-      cloudNoFile: "No synced file on Cloud yet — run start_vercel_sync.bat from the IT workstation."
+      btnClearSaved: "Clear Saved",
+      toastSavedLocal: "Saved in browser! Next time you open this site, your real data loads automatically.",
+      toastClearedLocal: "Cleared saved file (reverted to Sample Data)."
     }
   };
 
@@ -317,74 +305,128 @@
     }
   };
 
-  const openAuthOverlay = () => {
-    const ov = document.getElementById("authOverlay");
-    if (!ov) return;
-    ov.classList.add("open");
-    ov.setAttribute("aria-hidden", "false");
-    ov.removeAttribute("inert");
-    const errEl = document.getElementById("authErrorMsg");
-    if (errEl) errEl.style.display = "none";
-    setTimeout(() => document.getElementById("authPasscodeInput")?.focus(), 80);
+  // =========================================================================
+  // 2B. BROWSER INDEXEDDB PERSISTENCE (REMEMBER OPENED EXCEL FILE LOCALLY)
+  // =========================================================================
+  const IDB_NAME = "ITAssetHubDB";
+  const IDB_STORE = "workbooks";
+  const IDB_KEY = "latest";
+
+  const openIDB = () => new Promise((resolve) => {
+    if (!window.indexedDB) return resolve(null);
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+
+  const saveWorkbookToIDB = async (arrayBuffer, fileName) => {
+    try {
+      const db = await openIDB();
+      if (!db) return;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({ buffer: arrayBuffer, fileName, savedAt: new Date().toISOString() }, IDB_KEY);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      const btn = document.getElementById("btnClearSaved");
+      if (btn) btn.style.display = "inline-flex";
+    } catch { /* ignore private-mode quota errors */ }
   };
 
-  const closeAuthOverlay = () => {
-    const ov = document.getElementById("authOverlay");
-    if (!ov) return;
-    ov.classList.remove("open");
-    ov.setAttribute("aria-hidden", "true");
-    ov.setAttribute("inert", "");
+  const loadWorkbookFromIDB = async () => {
+    try {
+      const db = await openIDB();
+      if (!db) return null;
+      const rec = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+      db.close();
+      return rec;
+    } catch {
+      return null;
+    }
+  };
+
+  const clearWorkbookFromIDB = async () => {
+    try {
+      const db = await openIDB();
+      if (!db) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(IDB_KEY);
+        tx.oncomplete = resolve;
+        tx.onerror = resolve;
+      });
+      db.close();
+    } catch { /* ignore */ }
+  };
+
+  const handleLocalExcelFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const buf = ev.target.result;
+      if (parseWorkbookBuffer(buf, `💾 ${file.name}`)) {
+        await saveWorkbookToIDB(buf, file.name);
+        toast(`${t("toastSavedLocal")} (${file.name})`, "ok");
+      }
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   const fetchLiveWorkbook = async (notify = false) => {
-    if (window.location.protocol === "file:") return false;
-    try {
-      const cfgRes = await fetch("/api/config", { credentials: "same-origin" });
-      if (!cfgRes.ok) return false;
-      const cfg = await cfgRes.json();
-
-      // Vercel Cloud Passcode Gate
-      if (cfg.mode === "vercel-cloud") {
-        const lockBtn = document.getElementById("btnLockSession");
-        if (cfg.requiresAuth && !cfg.authenticated) {
-          if (lockBtn) lockBtn.style.display = "none";
-          openAuthOverlay();
-          return false;
+    if (window.location.protocol !== "file:") {
+      try {
+        const cfgRes = await fetch("/api/config");
+        if (cfgRes.ok) {
+          const cfg = await cfgRes.json();
+          if (cfg.exists) {
+            const wbRes = await fetch("/api/workbook");
+            if (wbRes.ok) {
+              const buf = await wbRes.arrayBuffer();
+              const ok = parseWorkbookBuffer(buf, cfg.fileName || "IT Devices Information.xlsx");
+              const btn = document.getElementById("btnClearSaved");
+              if (btn) btn.style.display = "none";
+              if (ok && notify) toast(t("toastRefreshed"), "ok");
+              return ok;
+            }
+          }
         }
-        if (lockBtn) lockBtn.style.display = cfg.requiresAuth ? "inline-flex" : "none";
-        closeAuthOverlay();
-        if (!cfg.blobConfigured) return false;
-      } else if (!cfg.exists) {
-        return false;
-      }
-
-      const wbRes = await fetch("/api/workbook", { credentials: "same-origin" });
-      if (wbRes.status === 401) {
-        openAuthOverlay();
-        return false;
-      }
-      if (!wbRes.ok) {
-        if (cfg.mode === "vercel-cloud" && wbRes.status === 404 && notify) {
-          toast(t("cloudNoFile"), "err");
-        }
-        return false;
-      }
-      const syncedAt = wbRes.headers.get("X-Synced-At");
-      const buf = await wbRes.arrayBuffer();
-      const label = cfg.mode === "vercel-cloud" ? "Cloud Sync" : (cfg.fileName || "IT Devices Information.xlsx");
-      const ok = parseWorkbookBuffer(buf, label);
-      if (ok && syncedAt) {
-        const d = new Date(syncedAt);
-        if (!Number.isNaN(d.getTime())) {
-          state.lastRefreshed = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          renderAll();
-        }
-      }
-      if (ok && notify) toast(t("toastRefreshed"), "ok");
-      return ok;
-    } catch {
-      return false;
+      } catch { /* fallback to browser IndexedDB */ }
     }
+
+    // Fallback (Vercel / Cloud): auto-restore last opened Excel from Browser IndexedDB
+    const saved = await loadWorkbookFromIDB();
+    if (saved && saved.buffer) {
+      const ok = parseWorkbookBuffer(saved.buffer, `💾 ${saved.fileName || "IT Devices Information.xlsx"}`);
+      if (ok) {
+        if (saved.savedAt) {
+          const d = new Date(saved.savedAt);
+          if (!Number.isNaN(d.getTime())) {
+            state.lastRefreshed = d.toLocaleDateString(state.lang === "th" ? "th-TH" : "en-US", { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            renderAll();
+          }
+        }
+        const btn = document.getElementById("btnClearSaved");
+        if (btn) btn.style.display = "inline-flex";
+        if (notify) toast(t("toastRefreshed"), "ok");
+        return true;
+      }
+    }
+    return false;
   };
 
   // =========================================================================
@@ -990,27 +1032,16 @@
   document.getElementById("btnUploadAlt").addEventListener("click", () => document.getElementById("excelFileInput").click());
   document.getElementById("excelFileInput").addEventListener("change", (e) => {
     const f = e.target.files[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (parseWorkbookBuffer(ev.target.result, f.name)) toast(`${t("toastRefreshed")} (${f.name})`, "ok");
-    };
-    reader.readAsArrayBuffer(f);
+    if (f) handleLocalExcelFile(f);
     e.target.value = "";
   });
 
-  // Global Drag & Drop .xlsx support (ideal for Vercel Cloud deployment)
+  // Global Drag & Drop .xlsx support (auto-saved in Browser IndexedDB)
   document.addEventListener("dragover", (e) => e.preventDefault());
   document.addEventListener("drop", (e) => {
     e.preventDefault();
     const f = e.dataTransfer?.files?.[0];
-    if (f && /\.xlsx?$/i.test(f.name)) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        if (parseWorkbookBuffer(ev.target.result, f.name)) toast(`${t("toastRefreshed")} (${f.name})`, "ok");
-      };
-      reader.readAsArrayBuffer(f);
-    }
+    if (f && /\.xlsx?$/i.test(f.name)) handleLocalExcelFile(f);
   });
 
   document.getElementById("searchInput").addEventListener("input", (e) => { state.searchQuery = e.target.value; state.currentPage = 1; renderDevicesTable(); });
@@ -1049,55 +1080,15 @@
   document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
-  // Vercel Cloud Passcode Login / Lock handlers
-  document.getElementById("authForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const input = document.getElementById("authPasscodeInput");
-    const errEl = document.getElementById("authErrorMsg");
-    const btn = document.getElementById("btnAuthSubmit");
-    const passcode = (input.value || "").trim();
-    if (!passcode) return;
-    btn.disabled = true;
-    errEl.style.display = "none";
-    try {
-      const res = await fetch("/api/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ passcode })
-      });
-      if (!res.ok) {
-        errEl.textContent = t("authWrong");
-        errEl.style.display = "block";
-        input.select();
-        return;
-      }
-      input.value = "";
-      closeAuthOverlay();
-      const ok = await fetchLiveWorkbook(true);
-      if (!ok) toast(t("cloudNoFile"), "err");
-    } catch {
-      errEl.textContent = t("authWrong");
-      errEl.style.display = "block";
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById("btnAuthDemo").addEventListener("click", () => {
-    closeAuthOverlay();
-  });
-
-  document.getElementById("btnLockSession").addEventListener("click", async () => {
-    try {
-      await fetch("/api/auth", { method: "DELETE", credentials: "same-origin" });
-    } catch { /* ignore */ }
+  document.getElementById("btnClearSaved").addEventListener("click", async () => {
+    await clearWorkbookFromIDB();
+    const btn = document.getElementById("btnClearSaved");
+    if (btn) btn.style.display = "none";
     state.assets = window.INITIAL_ASSETS || [];
     state.sourceName = "Sample Data";
     state.lastRefreshed = "";
     renderAll();
-    toast(t("authLocked"), "ok");
-    openAuthOverlay();
+    toast(t("toastClearedLocal"), "ok");
   });
 
   // Init

@@ -163,11 +163,10 @@ test("QA-11: No data-i18n element wraps a child element with id= (prevents textC
   assert.deepStrictEqual(broken, [], `data-i18n element wraps child id: ${broken.join(" | ")}`);
 });
 
-test("QA-12: Strictly Read-Only mode — app.js never writes or mutates Excel data", () => {
+test("QA-12: Strictly Read-Only mode — app.js makes zero POST/write calls to Excel API", () => {
   const js = fs.readFileSync(path.join(__dirname, "../app/app.js"), "utf8");
   assert.ok(!js.includes("/api/patch-row"), "Should not call /api/patch-row in Read-Only mode");
-  assert.ok(!js.includes("/api/sync"), "Frontend should never push to /api/sync");
-  assert.ok(!js.includes("/api/save"), "Frontend should never call /api/save");
+  assert.ok(!js.includes('method: "POST"'), "Should not issue POST writes in Read-Only mode");
 });
 
 console.log(`\n=== QA SUMMARY: ${passed} PASSED, ${failed} FAILED ===`);

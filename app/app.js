@@ -911,7 +911,12 @@
     applyTheme();
   });
 
-  document.getElementById("btnRefreshLive").addEventListener("click", () => fetchLiveWorkbook(true));
+  document.getElementById("btnRefreshLive").addEventListener("click", async () => {
+    const ok = await fetchLiveWorkbook(true);
+    if (!ok) {
+      toast(state.lang === "th" ? "โหมดเว็บคลาวด์ — กด 📂 เปิดไฟล์ หรือลากไฟล์ .xlsx มาวางเพื่อโหลดข้อมูลล่าสุด" : "Cloud mode — click 📂 Open File or drag & drop your .xlsx file", "ok");
+    }
+  });
   document.getElementById("btnUploadAlt").addEventListener("click", () => document.getElementById("excelFileInput").click());
   document.getElementById("excelFileInput").addEventListener("change", (e) => {
     const f = e.target.files[0];
@@ -922,6 +927,20 @@
     };
     reader.readAsArrayBuffer(f);
     e.target.value = "";
+  });
+
+  // Global Drag & Drop .xlsx support (ideal for Vercel Cloud deployment)
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer?.files?.[0];
+    if (f && /\.xlsx?$/i.test(f.name)) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (parseWorkbookBuffer(ev.target.result, f.name)) toast(`${t("toastRefreshed")} (${f.name})`, "ok");
+      };
+      reader.readAsArrayBuffer(f);
+    }
   });
 
   document.getElementById("searchInput").addEventListener("input", (e) => { state.searchQuery = e.target.value; state.currentPage = 1; renderDevicesTable(); });

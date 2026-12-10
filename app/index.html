@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Asset Hub | แดชบอร์ดติดตามอุปกรณ์ไอที</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- MINIMALIST TOP NAVIGATION -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">IT</div>
+      <div>
+        <div class="brand-name" data-i18n="appTitle">IT Asset Hub</div>
+        <div class="brand-meta">
+          <span class="live-dot"></span>
+          <span id="liveSourceText">Loading...</span>
+        </div>
+      </div>
+    </div>
+
+    <nav class="nav-seg" aria-label="Main navigation">
+      <button class="nav-tab active" data-view="overview"><span>📊</span><span data-i18n="navOverview">ภาพรวม</span></button>
+      <button class="nav-tab" data-view="devices"><span>💻</span><span data-i18n="navDevices">อุปกรณ์ทั้งหมด</span></button>
+      <button class="nav-tab" data-view="replacement"><span>🔥</span><span data-i18n="navReplacement">วางแผนเปลี่ยนเครื่อง</span></button>
+    </nav>
+
+    <div class="top-controls">
+      <button class="icon-btn" id="btnRefreshLive" title="Refresh from IT Devices Information.xlsx">
+        <span>🔄</span><span data-i18n="btnRefresh">รีเฟรช</span>
+      </button>
+      <button class="icon-btn" id="btnUploadAlt" title="Open another Excel file">
+        <span>📂</span><span data-i18n="btnOpenFile">เปิดไฟล์</span>
+      </button>
+      <input type="file" id="excelFileInput" accept=".xlsx,.xls" hidden />
+      <button class="icon-btn round" id="btnThemeToggle" title="Toggle Dark / Light Mode">🌙</button>
+      <div class="lang-pill">
+        <button class="lang-opt active" id="btnLangTH">TH</button>
+        <button class="lang-opt" id="btnLangEN">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- ==================== VIEW 1: EXECUTIVE OVERVIEW ==================== -->
+    <section id="view-overview" class="view active">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title" data-i18n="overviewTitle">ภาพรวมอุปกรณ์ไอทีทั้งหมด</h1>
+          <p class="section-sub" id="overviewSubtitle" data-i18n="overviewSub">ดึงข้อมูลล่าสุดจาก IT Devices Information.xlsx แบบ Read-Only (ปลอดภัย 100%)</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btnExportSummary"><span>📥</span><span data-i18n="btnExportCsv">ส่งออกรายงาน CSV</span></button>
+        </div>
+      </div>
+
+      <!-- POWER BI CROSS-FILTER SLICER BAR -->
+      <div id="slicerBar" class="slicer-bar">
+        <div id="slicerChips" class="slicer-chips"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btnViewFilteredInTable" style="display:none;" data-i18n="btnOpenFilteredTable">ดูในตารางทั้งหมด →</button>
+          <button class="btn btn-sm btn-primary" id="btnClearBiFilters" style="display:none;" data-i18n="btnClearAllFilters">ล้างตัวกรองทั้งหมด</button>
+        </div>
+      </div>
+
+      <!-- 6 MODERN KPI CARDS (INTERACTIVE CROSS-FILTER) -->
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <!-- ROW 1: 3 CORE VISUALS (AGE DONUT + SHEET CATEGORY + STATUS BREAKDOWN) -->
+      <div class="grid-3">
+        <!-- VISUAL 1: AGE LIFECYCLE DONUT -->
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" data-i18n="chartAgeTitle">สัดส่วนอายุเครื่อง (Age Tier)</div>
+            <span id="legacyOsBadge" class="tag tag-red" style="display:none;"></span>
+          </div>
+          <div class="panel-body">
+            <div class="donut-layout">
+              <div class="donut-box">
+                <svg id="ageDonutSvg" viewBox="0 0 160 160" width="166" height="166"></svg>
+                <div class="donut-center">
+                  <strong id="donutCenterCount">0</strong>
+                  <span data-i18n="donutCenterLabel">เครื่อง</span>
+                </div>
+              </div>
+              <div id="ageDonutLegend" class="donut-legend"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VISUAL 2: CATEGORY / SHEET BAR CHART -->
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" data-i18n="chartSheetTitle">แยกตามหมวดหมู่ (Sheet)</div>
+          </div>
+          <div class="panel-body">
+            <div id="sheetChartBars" class="hbar-list"></div>
+          </div>
+        </div>
+
+        <!-- VISUAL 3: SUBTYPE / OS TOGGLEABLE BAR CHART -->
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" data-i18n="chartSubOsTitle">แยกตาม SubType / OS</div>
+            <div class="mini-seg">
+              <button type="button" id="btnModeSubType" class="active">SubType</button>
+              <button type="button" id="btnModeOS">OS</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="subOsChartBars" class="hbar-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ROW 2: 2 WIDE VISUALS (DEPARTMENT STACKED + LOCATION DISTRIBUTION) -->
+      <div class="grid-2-eq">
+        <!-- VISUAL 4: TOP 10 DEPARTMENTS BY AGE TIER -->
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" data-i18n="chartDeptTitle">จำนวนเครื่องแยกตามแผนก (Top 10)</div>
+            <div style="display:flex;gap:10px;font-size:11.5px;color:var(--text-muted);">
+              <span><span class="dot" style="background:var(--green);"></span> &lt;3Y</span>
+              <span><span class="dot" style="background:var(--amber);"></span> 3–5Y</span>
+              <span><span class="dot" style="background:var(--red);"></span> &gt;5Y</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="deptBars" class="dept-list"></div>
+          </div>
+        </div>
+
+        <!-- VISUAL 5: TOP LOCATIONS / BUILDINGS -->
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" data-i18n="chartLocTitle">แยกตามสถานที่ / อาคาร (Top 10 Location)</div>
+          </div>
+          <div class="panel-body">
+            <div id="locChartBars" class="hbar-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ROW 3: DEPLOYMENT YEAR TREND COLUMN CHART (VISUAL 6) -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title" data-i18n="chartYearTitle">แนวโน้มการเริ่มใช้งานรายปี (Start Year Trend — คลิกแท่งปีเพื่อกรอง)</div>
+        </div>
+        <div class="panel-body">
+          <div id="yearColChart" class="col-chart"></div>
+        </div>
+      </div>
+
+      <!-- SHEET / CATEGORY BREAKDOWN -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title" data-i18n="sheetTableTitle">ตารางสรุปแบบโต้ตอบ (คลิกแถวเพื่อกรองกราฟทั้งหมด)</div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colSheet">หมวดหมู่ (Sheet)</th>
+                <th data-i18n="colTotal">ทั้งหมด</th>
+                <th data-i18n="stActive">ใช้งานอยู่</th>
+                <th data-i18n="stInactive">พักงาน / สำรอง</th>
+                <th data-i18n="stCutOff">เลิกใช้งาน</th>
+                <th data-i18n="ageLt3">&lt; 3 ปี</th>
+                <th data-i18n="age3to5">3–5 ปี</th>
+                <th data-i18n="ageGt5">&gt; 5 ปี</th>
+              </tr>
+            </thead>
+            <tbody id="sheetSummaryBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: ALL DEVICES DIRECTORY ==================== -->
+    <section id="view-devices" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title" data-i18n="devicesTitle">รายการอุปกรณ์ทั้งหมด</h1>
+          <p class="section-sub" data-i18n="devicesSub">เลือกแท็บหมวดหมู่ กรองตาม SubType แผนก สถานะ หรือคลิกที่แถวเพื่อดูข้อมูลครบทุกช่อง</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btnExportFiltered"><span>📥</span><span data-i18n="btnExportFiltered">ส่งออกรายการที่กรอง (CSV)</span></button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="sheetPillsBar" class="sheet-pills"></div>
+        <div class="filter-bar">
+          <div class="search-wrap">
+            <span class="search-ic">🔍</span>
+            <input type="text" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="ค้นหาชื่อเครื่อง (WST...), User, Asset No., S/N, แผนก, IP..." />
+          </div>
+          <select id="filterSubType" class="f-select"></select>
+          <select id="filterDept" class="f-select"></select>
+          <select id="filterStatus" class="f-select"></select>
+          <select id="filterAge" class="f-select"></select>
+          <button class="btn btn-sm" id="btnResetFilters" data-i18n="btnReset">ล้างตัวกรอง</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colSheetSubType">Sheet / SubType</th>
+                <th data-i18n="colName">ชื่อเครื่อง</th>
+                <th data-i18n="colAssetSn">Asset No. / S/N</th>
+                <th data-i18n="colUser">ผู้ใช้งาน (User)</th>
+                <th data-i18n="colDeptLoc">แผนก / สถานที่</th>
+                <th data-i18n="colStartDate">เริ่มใช้งาน</th>
+                <th data-i18n="colAge">อายุเครื่อง</th>
+                <th data-i18n="colAgeTier">เกณฑ์ 3 ปี / 5 ปี</th>
+                <th data-i18n="colStatus">สถานะ</th>
+              </tr>
+            </thead>
+            <tbody id="devicesTableBody"></tbody>
+          </table>
+        </div>
+        <div id="paginationBar" class="pager"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: REPLACEMENT PLANNER ==================== -->
+    <section id="view-replacement" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title" data-i18n="replacePageTitle">วางแผนเปลี่ยนเครื่อง (Replacement Planner)</h1>
+          <p class="section-sub" data-i18n="replacePageSub">คัดเฉพาะอุปกรณ์ที่ยัง Active อยู่ แยกตามเกณฑ์อายุเกิน 5 ปี, 3–5 ปี และ OS เก่า (Win7/XP)</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" id="btnExportReplacement"><span>📥</span><span data-i18n="btnExportReplace">ส่งออกรายการเปลี่ยนเครื่อง (CSV)</span></button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="replacePillsBar" class="sheet-pills"></div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colSheetSubType">Sheet / SubType</th>
+                <th data-i18n="colName">ชื่อเครื่อง</th>
+                <th data-i18n="colUser">ผู้ใช้งาน (User)</th>
+                <th data-i18n="colDeptLoc">แผนก / สถานที่</th>
+                <th data-i18n="colOS">OS / รุ่น</th>
+                <th data-i18n="colStartDate">เริ่มใช้งาน</th>
+                <th data-i18n="colAge">อายุเครื่อง</th>
+                <th data-i18n="colAssetSn">Asset No. / S/N</th>
+              </tr>
+            </thead>
+            <tbody id="replacementTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SLIDE-OVER DEVICE DETAIL DRAWER (READ-ONLY) -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="detailDrawer" class="drawer" aria-label="Device Details" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <div>
+        <div id="drawerTitle" style="font-size:19px;font-weight:800;">—</div>
+        <div id="drawerSub" style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">—</div>
+      </div>
+      <button class="drawer-close" id="btnCloseDrawer" aria-label="Close">&times;</button>
+    </div>
+    <div class="drawer-body">
+      <div class="detail-age-banner">
+        <div>
+          <div class="detail-label" data-i18n="colAge">อายุเครื่อง</div>
+          <div id="drawerAgeText" style="font-size:18px;font-weight:800;margin-top:2px;">—</div>
+        </div>
+        <div id="drawerAgeBadge"></div>
+      </div>
+      <div id="drawerDetailsGrid" class="detail-grid"></div>
+    </div>
+  </aside>
+
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script src="engine.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

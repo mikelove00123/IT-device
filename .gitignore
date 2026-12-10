@@ -1,0 +1,15 @@
+# Sensitive local data & company Excel files (never commit!)
+backups/
+config.json
+audit_logs.csv
+*.xlsx
+*.xls
+*.pbix
+_WebApp_Queue/
+
+# Node / Python / OS
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

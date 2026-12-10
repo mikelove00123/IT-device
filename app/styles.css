@@ -80,11 +80,14 @@ body {
 
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-mark {
-  width: 38px; height: 38px; border-radius: 11px;
-  background: linear-gradient(135deg, #2563eb 0%, #6366f1 100%);
-  color: #fff; font-weight: 800; font-size: 15px;
+  width: 38px; height: 38px; border-radius: 9px;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  flex-shrink: 0;
+  overflow: hidden;
+  filter: drop-shadow(0 3px 8px rgba(20, 34, 138, 0.25));
+}
+.brand-logo-img {
+  width: 100%; height: 100%; object-fit: contain; display: block;
 }
 .brand-name { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 .brand-meta { font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }

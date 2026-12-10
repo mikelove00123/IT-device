@@ -73,7 +73,16 @@
       legacyOsTag: "OS เก่า (Win7/XP)",
       emptyTable: "ไม่พบข้อมูลที่ตรงตามเงื่อนไข",
       toastRefreshed: "รีเฟรชข้อมูลล่าสุดจากไฟล์เรียบร้อย!",
-      toastExported: "ส่งออกไฟล์ CSV เรียบร้อยแล้ว!"
+      toastExported: "ส่งออกไฟล์ CSV เรียบร้อยแล้ว!",
+      btnLock: "ล็อกออก",
+      authTitle: "เข้าสู่ระบบทีม IT",
+      authSub: "กรอกรหัสผ่านเพื่อดูข้อมูลอุปกรณ์จริงบน Cloud",
+      authPlaceholder: "กรอกรหัสผ่าน (Passcode)...",
+      authSubmit: "ปลดล็อกแดชบอร์ด",
+      authDemo: "ดูข้อมูลตัวอย่าง (Sample Data) แทน",
+      authWrong: "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่",
+      authLocked: "ล็อกหน้าจอเรียบร้อยแล้ว",
+      cloudNoFile: "ยังไม่ได้ Sync ไฟล์ขึ้น Cloud — รัน start_vercel_sync.bat บนเครื่อง IT เพื่อส่งข้อมูลล่าสุด"
     },
     en: {
       appTitle: "IT Asset Hub",
@@ -143,7 +152,16 @@
       legacyOsTag: "Legacy OS (Win7/XP)",
       emptyTable: "No matching devices found.",
       toastRefreshed: "Refreshed live data from Excel!",
-      toastExported: "CSV report exported!"
+      toastExported: "CSV report exported!",
+      btnLock: "Lock",
+      authTitle: "IT Team Access",
+      authSub: "Enter Passcode to view live Cloud inventory data",
+      authPlaceholder: "Enter Passcode...",
+      authSubmit: "Unlock Dashboard",
+      authDemo: "View Sample Data instead",
+      authWrong: "Incorrect passcode. Please try again.",
+      authLocked: "Session locked.",
+      cloudNoFile: "No synced file on Cloud yet — run start_vercel_sync.bat from the IT workstation."
     }
   };
 
@@ -299,17 +317,69 @@
     }
   };
 
+  const openAuthOverlay = () => {
+    const ov = document.getElementById("authOverlay");
+    if (!ov) return;
+    ov.classList.add("open");
+    ov.setAttribute("aria-hidden", "false");
+    ov.removeAttribute("inert");
+    const errEl = document.getElementById("authErrorMsg");
+    if (errEl) errEl.style.display = "none";
+    setTimeout(() => document.getElementById("authPasscodeInput")?.focus(), 80);
+  };
+
+  const closeAuthOverlay = () => {
+    const ov = document.getElementById("authOverlay");
+    if (!ov) return;
+    ov.classList.remove("open");
+    ov.setAttribute("aria-hidden", "true");
+    ov.setAttribute("inert", "");
+  };
+
   const fetchLiveWorkbook = async (notify = false) => {
     if (window.location.protocol === "file:") return false;
     try {
-      const cfgRes = await fetch("/api/config");
+      const cfgRes = await fetch("/api/config", { credentials: "same-origin" });
       if (!cfgRes.ok) return false;
       const cfg = await cfgRes.json();
-      if (!cfg.exists) return false;
-      const wbRes = await fetch("/api/workbook");
-      if (!wbRes.ok) return false;
+
+      // Vercel Cloud Passcode Gate
+      if (cfg.mode === "vercel-cloud") {
+        const lockBtn = document.getElementById("btnLockSession");
+        if (cfg.requiresAuth && !cfg.authenticated) {
+          if (lockBtn) lockBtn.style.display = "none";
+          openAuthOverlay();
+          return false;
+        }
+        if (lockBtn) lockBtn.style.display = cfg.requiresAuth ? "inline-flex" : "none";
+        closeAuthOverlay();
+        if (!cfg.blobConfigured) return false;
+      } else if (!cfg.exists) {
+        return false;
+      }
+
+      const wbRes = await fetch("/api/workbook", { credentials: "same-origin" });
+      if (wbRes.status === 401) {
+        openAuthOverlay();
+        return false;
+      }
+      if (!wbRes.ok) {
+        if (cfg.mode === "vercel-cloud" && wbRes.status === 404 && notify) {
+          toast(t("cloudNoFile"), "err");
+        }
+        return false;
+      }
+      const syncedAt = wbRes.headers.get("X-Synced-At");
       const buf = await wbRes.arrayBuffer();
-      const ok = parseWorkbookBuffer(buf, cfg.fileName || "IT Devices Information.xlsx");
+      const label = cfg.mode === "vercel-cloud" ? "Cloud Sync" : (cfg.fileName || "IT Devices Information.xlsx");
+      const ok = parseWorkbookBuffer(buf, label);
+      if (ok && syncedAt) {
+        const d = new Date(syncedAt);
+        if (!Number.isNaN(d.getTime())) {
+          state.lastRefreshed = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          renderAll();
+        }
+      }
       if (ok && notify) toast(t("toastRefreshed"), "ok");
       return ok;
     } catch {
@@ -978,6 +1048,57 @@
   document.getElementById("btnCloseDrawer").addEventListener("click", closeDrawer);
   document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+  // Vercel Cloud Passcode Login / Lock handlers
+  document.getElementById("authForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("authPasscodeInput");
+    const errEl = document.getElementById("authErrorMsg");
+    const btn = document.getElementById("btnAuthSubmit");
+    const passcode = (input.value || "").trim();
+    if (!passcode) return;
+    btn.disabled = true;
+    errEl.style.display = "none";
+    try {
+      const res = await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ passcode })
+      });
+      if (!res.ok) {
+        errEl.textContent = t("authWrong");
+        errEl.style.display = "block";
+        input.select();
+        return;
+      }
+      input.value = "";
+      closeAuthOverlay();
+      const ok = await fetchLiveWorkbook(true);
+      if (!ok) toast(t("cloudNoFile"), "err");
+    } catch {
+      errEl.textContent = t("authWrong");
+      errEl.style.display = "block";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btnAuthDemo").addEventListener("click", () => {
+    closeAuthOverlay();
+  });
+
+  document.getElementById("btnLockSession").addEventListener("click", async () => {
+    try {
+      await fetch("/api/auth", { method: "DELETE", credentials: "same-origin" });
+    } catch { /* ignore */ }
+    state.assets = window.INITIAL_ASSETS || [];
+    state.sourceName = "Sample Data";
+    state.lastRefreshed = "";
+    renderAll();
+    toast(t("authLocked"), "ok");
+    openAuthOverlay();
+  });
 
   // Init
   applyTranslations();

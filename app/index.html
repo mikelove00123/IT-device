@@ -35,6 +35,9 @@
         <span>📂</span><span data-i18n="btnOpenFile">เปิดไฟล์</span>
       </button>
       <input type="file" id="excelFileInput" accept=".xlsx,.xls" hidden />
+      <button class="icon-btn" id="btnLockSession" style="display:none;" title="Lock / Sign Out">
+        <span>🔒</span><span data-i18n="btnLock">ล็อกออก</span>
+      </button>
       <button class="icon-btn round" id="btnThemeToggle" title="Toggle Dark / Light Mode">🌙</button>
       <div class="lang-pill">
         <button class="lang-opt active" id="btnLangTH">TH</button>
@@ -281,6 +284,25 @@
       <div id="drawerDetailsGrid" class="detail-grid"></div>
     </div>
   </aside>
+
+  <!-- PASSCODE LOCK OVERLAY (VERCEL CLOUD AUTH) -->
+  <div id="authOverlay" class="auth-overlay" aria-hidden="true" inert>
+    <form id="authForm" class="auth-card" autocomplete="off">
+      <div class="auth-brand">
+        <div class="brand-mark">IT</div>
+        <div>
+          <div class="auth-title" data-i18n="authTitle">เข้าสู่ระบบทีม IT</div>
+          <div class="auth-sub" data-i18n="authSub">กรอกรหัสผ่านเพื่อดูข้อมูลอุปกรณ์จริงบน Cloud</div>
+        </div>
+      </div>
+      <div class="auth-field">
+        <input type="password" id="authPasscodeInput" class="auth-input" data-i18n-placeholder="authPlaceholder" placeholder="กรอกรหัสผ่าน (Passcode)..." required />
+      </div>
+      <div id="authErrorMsg" class="auth-error" style="display:none;"></div>
+      <button type="submit" id="btnAuthSubmit" class="btn btn-primary auth-submit" data-i18n="authSubmit">ปลดล็อกแดชบอร์ด</button>
+      <button type="button" id="btnAuthDemo" class="auth-demo-link" data-i18n="authDemo">ดูข้อมูลตัวอย่าง (Sample Data) แทน</button>
+    </form>
+  </div>
 
   <div id="toastWrap" class="toast-wrap"></div>
 

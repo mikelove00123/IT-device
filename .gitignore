@@ -1,6 +1,10 @@
 # Sensitive local data & company Excel files (never commit!)
 backups/
 config.json
+vercel_sync.json
+.env
+.env.local
+.vercel/
 audit_logs.csv
 *.xlsx
 *.xls
